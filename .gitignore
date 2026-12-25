@@ -205,3 +205,6 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+# Copies of edited files that update.sh sets aside
+my-changes-*/
