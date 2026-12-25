@@ -4,7 +4,7 @@ Rotating APRS beacons for the [aprx](https://github.com/PhirePhly/aprx) iGate an
 
 - **Weighted rotation** of position, status, bulletin and object beacons
 - **Dates** for each beacon: one time, every year, or days of the week
-- **Countdowns** that read "in 12 days", "tomorrow" and "today"
+- **Countdowns** to any event, such as a hamfest, a club meeting or a holiday, that read "in 12 days", "tomorrow" and "today"
 - **A preview** of what goes out next and when
 - **On and off switches** for each beacon, and a check for mistakes
 - **A default beacon** for when nothing else is active
@@ -79,7 +79,7 @@ Default:
   fill-in           sent only when nothing else is active
 
 Turned off:
-  hamvention
+  hamfest
 ```
 
 ## Install
@@ -195,14 +195,13 @@ lat      = 3821.90N
 lon      = 08145.30W
 symbol   = I#
 
-[hamvention]
+[hamfest]
 active = yes
 type   = position
-text   = Hamvention {countdown}
+text   = Our hamfest is {countdown}
 weight = 2
-start  = 2027-03-01
-stop   = 2027-05-23
-event  = 2027-05-21 to 2027-05-23
+start  = 2027-05-01
+event  = 2027-06-12
 ```
 
 ### Settings
@@ -237,6 +236,30 @@ A line that starts with `#` is a comment.
 - A yearly range can cross New Year, such as `start = 12-20` with `stop = 01-01`. It needs both dates.
 - Days start at midnight in the Pi's own time zone. Check it with `timedatectl`.
 - A beacon with a one-time `event` and no `stop` ends after the event.
+
+### Count down to any event
+
+Put `{countdown}` in the text and the date in `event`. You can have as many countdowns as you like, each with its own event.
+
+```ini
+# One day. Starts airing June 1 and ends after the event.
+[club-picnic]
+text  = Club picnic {countdown}
+start = 2027-06-01
+event = 2027-07-10
+
+# Several days. Reads "today" on each of them.
+[special-event]
+text  = Special event station {countdown}
+event = 2027-09-10 to 2027-09-12
+
+# Every year. Leave out the year.
+[new-year]
+text  = New Year {countdown}
+start = 12-26
+stop  = 01-01
+event = 01-01
+```
 
 ### Text
 
