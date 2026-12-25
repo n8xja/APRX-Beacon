@@ -99,7 +99,13 @@ Turned off:
    ./edit.sh
    ```
 
-   This opens the config file in the nano editor. Press Ctrl+O and Enter to save, then Ctrl+X to leave. The script then checks your changes and shows what goes out next.
+   This opens the config file in your system's default editor. On a new Raspberry Pi that is usually nano: press Ctrl+O and Enter to save, then Ctrl+X to leave. The script then checks your changes and shows what goes out next.
+
+   To use a different editor, such as vim, pick it from the list this shows:
+
+   ```bash
+   sudo update-alternatives --config editor
+   ```
 
 3. Tell aprx to use it. Open the aprx config file:
 
@@ -150,7 +156,7 @@ Do this whenever you want the latest version, after the first download.
    ./test.sh
    ```
 
-If you edited files inside the `APRX-Beacon` folder, `./update.sh` puts your copies in a folder called `my-changes-` and the date before it updates.
+If you edited files inside the `APRX-Beacon` folder, they stay as they are. The exception is a file that the update also changes: your copy is moved to a folder called `my-changes-` and the date.
 
 If `./update.sh` says "No such file or directory", your copy is older than that script. Run `git pull` once, then `./update.sh`.
 

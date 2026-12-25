@@ -28,7 +28,7 @@ class Scripts(unittest.TestCase):
         for name in ("source", "bin", "etc"):
             os.mkdir(os.path.join(self.dir, name))
         self.env = dict(os.environ, BEACON_PROGRAM=self.program, BEACON_CONFIG=self.config,
-                        APRX_CONFIG=self.aprx_conf, EDITOR="true", HOME=self.dir,
+                        APRX_CONFIG=self.aprx_conf, BEACON_EDITOR="/bin/true", HOME=self.dir,
                         GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
                         GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
         for name in FILES:
@@ -67,6 +67,16 @@ class Scripts(unittest.TestCase):
         self.assertIn("MISTAKE: line 2", self.run_script("test.sh", status=1))
         self.assertIn("MISTAKE: line 2", self.run_script("edit.sh", status=1))
 
+    def test_edit_uses_the_system_editor(self):
+        shutil.copy(os.path.join(ROOT, "aprx-beacons.conf"), self.config)
+        editor = os.path.join(self.dir, "editor")
+        with open(editor, "w", encoding="utf-8") as file:
+            file.write('#!/bin/sh\necho "# edited" >> "$1"\n')
+        os.chmod(editor, 0o755)
+        self.env.update(BEACON_EDITOR=editor, EDITOR="/bin/false")
+        self.run_script("edit.sh")
+        self.assertTrue(read(self.config).endswith("# edited\n"))
+
     def test_install_keeps_config_and_old_version(self):
         with open(self.aprx_conf, "w", encoding="utf-8") as file:
             file.write('<beacon>\n  beacon via WIDE2-1 comment "x"\n# beacon raw "off"\n</beacon>\n')
@@ -104,6 +114,10 @@ class Scripts(unittest.TestCase):
         with open(os.path.join(self.copy, "aprx-beacons.conf"), "a", encoding="utf-8") as file:
             file.write("# mine\n")
         self.run_script("update.sh")
+        self.assertTrue(self.in_copy("aprx-beacons.conf").endswith("# mine\n"))
+        self.publish()
+        self.run_script("update.sh")
+        self.assertTrue(self.in_copy("aprx_beacon.py").endswith("# new\n"))
         self.assertTrue(self.in_copy("aprx-beacons.conf").endswith("# mine\n"))
         self.publish("# theirs\n", "aprx-beacons.conf")
         self.run_script("update.sh")

@@ -36,7 +36,7 @@ See 'Get it for the first time' in the README."
     if [ "$branch" = "$target" ] && git merge-base --is-ancestor "origin/$target" HEAD; then
         echo "You already have the newest version."
     else
-        keep_changes
+        keep_changes "origin/$target"
         if [ "$branch" != "$target" ]; then
             git checkout --quiet "$target" || fail "Could not switch to the released version."
         fi
@@ -63,20 +63,23 @@ fail() {
     exit 1
 }
 
-# An edited file would block the update. Set the user's copy aside first.
+# Edited files stay as they are, unless the update to $1 changes them too. Those
+# would block it, so set the user's copy aside first.
 keep_changes() {
     local files folder
-    files=$(git -c core.quotePath=false diff --name-only --diff-filter=d HEAD)
+    files=$(comm -12 <(git diff --name-only HEAD | sort) <(git diff --name-only HEAD "$1" | sort))
     if [ -n "$files" ]; then
         folder=my-changes-$(date +%Y%m%d-%H%M%S)
         while IFS= read -r file; do
+            [ -e "$file" ] || continue
             mkdir -p "$folder/$(dirname "$file")" && cp -p "$file" "$folder/$file" ||
                 fail "Could not keep a copy of $file, so nothing was updated."
         done <<<"$files"
         echo "You had edited these files here. Your copies are in $folder:"
         sed 's/^/    /' <<<"$files"
+        xargs -d '\n' git checkout --quiet HEAD -- <<<"$files" ||
+            fail "Could not prepare this folder for the update."
     fi
-    git reset --quiet --hard HEAD || fail "Could not prepare this folder for the update."
 }
 
 main "$@"
