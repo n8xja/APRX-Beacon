@@ -130,6 +130,15 @@ class Scripts(unittest.TestCase):
         self.run_script("update.sh", "--release")
         self.assertTrue(self.in_copy("aprx_beacon.py").endswith("# new\n"))
 
+    def test_update_will_not_go_back_to_a_release_without_the_scripts(self):
+        self.git("checkout", "-q", "-b", "trial", cwd=self.copy)
+        self.git("push", "-q", "origin", "trial", cwd=self.copy)
+        os.unlink(os.path.join(self.source, "update.sh"))
+        self.commit("older release")
+        self.assertIn("nothing was changed", self.run_script("update.sh", "--release", status=1))
+        self.assertNotIn("--release", self.run_script("update.sh"))
+        self.assertTrue(os.path.exists(os.path.join(self.copy, "update.sh")))
+
     def test_update_problems_are_explained(self):
         shutil.move(self.source, self.source + "-gone")
         self.assertIn("Could not reach GitHub", self.run_script("update.sh", status=1))

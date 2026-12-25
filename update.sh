@@ -30,6 +30,9 @@ See 'Get it for the first time' in the README."
         target=main
     fi
 
+    git cat-file -e "origin/$target:update.sh" 2>/dev/null ||
+        fail "The released version doesn't include this script yet, so nothing was changed."
+
     if [ "$branch" = "$target" ] && git merge-base --is-ancestor "origin/$target" HEAD; then
         echo "You already have the newest version."
     else
@@ -42,7 +45,7 @@ See 'Get it for the first time' in the README."
 The simplest fix is to rename this folder and clone a new copy, as the README shows."
         echo "Updated. The latest change is: $(git log -1 --format='%s (%ad)' --date=short)"
     fi
-    [ "$target" = main ] ||
+    [ "$target" = main ] || ! git cat-file -e origin/main:update.sh 2>/dev/null ||
         echo "You are on a test version, $target. To go to the released version: ./update.sh --release"
 
     if [ ! -e "$program" ]; then
