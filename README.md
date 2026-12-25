@@ -11,16 +11,53 @@ Rotating APRS beacons for the [aprx](https://github.com/PhirePhly/aprx) iGate an
 
 It needs Python 3.11 or later and nothing else, so it runs on Raspberry Pi OS 12 (Bookworm) or newer.
 
-## Try it without touching aprx
+## Quick guide
 
-None of these commands transmit or change anything on your station.
+You don't need to know git. Once you have a copy, four scripts do the common jobs. Run them from the `APRX-Beacon` folder.
 
-```bash
-git clone https://github.com/n8xja/APRX-Beacon.git
-cd APRX-Beacon
-python3 aprx_beacon.py --config aprx-beacons.conf --check
-python3 aprx_beacon.py --config aprx-beacons.conf --next
-```
+| To do this | Run |
+|---|---|
+| Test your beacons and see what goes out next | `./test.sh` |
+| Install the script for aprx | `./install.sh` |
+| Change your beacons, then check them | `./edit.sh` |
+| Get the newest version | `./update.sh` |
+
+Don't put `sudo` in front of them. They ask for your password if they need it.
+
+## Get it for the first time
+
+You do this once. Connect to your Pi with SSH, then type each command and press Enter.
+
+1. Install git, the program that downloads the copy:
+
+   ```bash
+   sudo apt update
+   sudo apt install git
+   ```
+
+2. Go to your home folder:
+
+   ```bash
+   cd ~
+   ```
+
+3. Download ("clone") the project. This makes a folder called `APRX-Beacon`:
+
+   ```bash
+   git clone https://github.com/n8xja/APRX-Beacon.git
+   ```
+
+4. Go into that folder:
+
+   ```bash
+   cd APRX-Beacon
+   ```
+
+5. Test it. Nothing is transmitted, and nothing on your station changes:
+
+   ```bash
+   ./test.sh
+   ```
 
 The preview looks like this:
 
@@ -47,27 +84,30 @@ Turned off:
 
 ## Install
 
-1. If you have an earlier version, keep a copy of it:
+1. Go to the folder and install:
 
    ```bash
-   sudo cp /usr/local/bin/aprx_beacon.py /usr/local/bin/aprx_beacon.py.old
+   cd ~/APRX-Beacon
+   ./install.sh
    ```
 
-2. Copy the two files into place. `-n` keeps a config file you already have.
+   This puts the script in `/usr/local/bin` and creates your config file, `/etc/aprx-beacons.conf`, from the example. If you already have either one, your config file is kept, and the old script is saved as `/usr/local/bin/aprx_beacon.py.old`.
+
+2. Put in your own position, symbol and beacons:
 
    ```bash
-   sudo install -m 755 aprx_beacon.py /usr/local/bin/
-   sudo cp -n aprx-beacons.conf /etc/aprx-beacons.conf
+   ./edit.sh
    ```
 
-3. Put in your own position, symbol and beacons, then check them:
+   This opens the config file in the nano editor. Press Ctrl+O and Enter to save, then Ctrl+X to leave. The script then checks your changes and shows what goes out next.
+
+3. Tell aprx to use it. Open the aprx config file:
 
    ```bash
-   sudo nano /etc/aprx-beacons.conf
-   sudo aprx_beacon.py --check
+   sudo nano /etc/aprx.conf
    ```
 
-4. In `/etc/aprx.conf`, leave one beacon line in the `<beacon>` section:
+   Leave one beacon line in the `<beacon>` section:
 
    ```
    <beacon>
@@ -76,19 +116,53 @@ Turned off:
    </beacon>
    ```
 
-   Put a `#` in front of any other `beacon` lines, because they would air alongside the rotation. `aprx_beacon.py --show-config` prints this block. The `via` path is always set here, not in the script.
+   Put a `#` in front of any other `beacon` lines, because they would air alongside the rotation. `./install.sh` lists them for you. The `via` path is always set here, not in the script.
 
-5. Restart aprx:
+4. Restart aprx. From here on, your station transmits the new beacons:
 
    ```bash
    sudo systemctl restart aprx
    ```
 
-   The first beacon goes out about 30 seconds later. After that, `aprx_beacon.py --next` shows when it was sent.
+   The first beacon goes out about 30 seconds later. After that, `./test.sh` shows when it was sent.
 
-To go back, copy the `.old` file over the script and restore your `beacon` lines.
+## Update to a newer version
+
+Do this whenever you want the latest version, after the first download.
+
+1. Connect to your Pi with SSH and go to the folder:
+
+   ```bash
+   cd ~/APRX-Beacon
+   ```
+
+2. Update:
+
+   ```bash
+   ./update.sh
+   ```
+
+   This downloads the newest version. If you have installed the script, it also replaces the installed one. Your beacons in `/etc/aprx-beacons.conf` are not touched, and aprx does not need a restart.
+
+3. Test it:
+
+   ```bash
+   ./test.sh
+   ```
+
+If you edited files inside the `APRX-Beacon` folder, `./update.sh` puts your copies in a folder called `my-changes-` and the date before it updates.
+
+If `./update.sh` says "No such file or directory", your copy is older than that script. Run `git pull` once, then `./update.sh`.
+
+### Go back to the version before
+
+```bash
+sudo cp /usr/local/bin/aprx_beacon.py.old /usr/local/bin/aprx_beacon.py
+```
 
 ## Commands
+
+After you install, these work from any folder.
 
 | Command | What it does |
 |---|---|
@@ -219,7 +293,8 @@ To see what aprx itself sent, look in `/var/log/aprx/aprx-rf.log`.
 |---|---|
 | `aprx_beacon.py` | The script |
 | `aprx-beacons.conf` | Example config file |
-| `tests/` | Tests: `python3 -m unittest discover tests` |
+| `test.sh`, `install.sh`, `edit.sh`, `update.sh` | Scripts for the common jobs |
+| `tests/` | Tests for developers: `python3 -m unittest discover tests` |
 
 ## License
 
