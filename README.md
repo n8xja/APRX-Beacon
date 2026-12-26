@@ -95,7 +95,7 @@ Turned off:
 
    This puts the script in `/usr/local/bin` and creates your config file, `/etc/aprx-beacons.conf`, from the example. If you already have either one, your config file is kept, and the old script is saved as `/usr/local/bin/aprx_beacon.py.old`.
 
-2. Put in your own position, symbol and beacons:
+2. Put in your own position, symbol and beacons. If `aprx.conf` has a `myloc` line, your position already comes from there:
 
    ```bash
    ./edit.sh
@@ -230,13 +230,27 @@ event  = 2027-06-12
 
 | Line | Meaning |
 |---|---|
-| `lat`, `lon` | Your position in degrees and minutes: `DDMM.mmN` and `DDDMM.mmW`, not decimal degrees |
+| `lat`, `lon` | Your position in degrees and minutes: `DDMM.mmN` and `DDDMM.mmW`, not decimal degrees. Leave both out to use `myloc` from `aprx.conf`. |
 | `symbol` | Two characters: `/`, `\` or an overlay (0-9, A-Z), then the [symbol](http://www.aprs.org/symbols.html) |
 | `save_file` | Where the counter and the place in the rotation are saved. See [Saved counter and rotation](#saved-counter-and-rotation). |
 | `inject_folder` | Where injected beacons are kept. Normally `/var/lib/aprx-beacon/injected`. |
 | `aprx_conf` | Where your aprx config file is, if not `/etc/aprx.conf`. It is only read, never changed. |
 | `interval` | The time between beacons, used only if `cycle-size` can't be read from `aprx.conf` |
-| `callsign` | Your callsign for telemetry, only needed if it can't be read from `aprx.conf` |
+| `callsign` | Your callsign, only needed if it can't be read from `aprx.conf` |
+
+### What comes from aprx.conf
+
+The script reads these from `aprx.conf` each time it runs, so you don't have to enter them twice. It never changes that file.
+
+| Value | Taken from | If you also set it in `[settings]` |
+|---|---|---|
+| Time between beacons | `cycle-size` in the `<beacon>` section with the exec line | `aprx.conf` is used |
+| Callsign | `srccall` on the exec line, or else the interface's `callsign`, or else `mycall` | `[settings]` is used |
+| Position | `myloc`, such as `myloc lat 3821.90N lon 08145.30W` | `[settings]` is used |
+
+`--check` lists each value and where it came from, and warns if the two files disagree. The path (`via`) is shown too, but aprx adds it, not this script.
+
+The symbol has to be in `[settings]`, because `aprx.conf` only has symbols on its own beacon lines.
 
 ### Beacons
 
@@ -369,7 +383,12 @@ A reading the Pi can't provide is left out. The names and units take four packet
 
 Telemetry has to carry the same callsign as your beacons. The script finds it in `aprx.conf`, and `--check` shows which one it uses.
 
-You can also put readings in any beacon's text:
+**aprx sends telemetry of its own**, about radio traffic, under the callsign of each radio interface. A site such as aprs.fi can't tell the two apart, and would mix them in one set of graphs. `--check` warns about this. Choose one:
+
+- **Pi health graphs:** in `/etc/aprx.conf`, put `telem-to-is false` in the `<interface>` section, then restart aprx. This ends aprx's radio traffic graphs.
+- **Radio traffic graphs:** leave `aprx.conf` alone, and put the Pi's readings in a beacon's text, as shown next, instead of using a telemetry beacon.
+
+You can put readings in any beacon's text:
 
 ```ini
 [pi-status]

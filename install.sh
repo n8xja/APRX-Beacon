@@ -39,7 +39,14 @@ if [ -e "$config" ]; then
 else
     $sudo install -m 644 aprx-beacons.conf "$config" || exit 1
     echo "Created $config from the example."
-    echo "Next: run ./edit.sh to put in your own position and beacons."
+    myloc='^[[:space:]]*myloc[[:space:]]+lat[[:space:]]+[0-9]{4}[.][0-9]{2}[NS][[:space:]]+lon'
+    if grep -qiE "$myloc" "$aprx_conf" 2>/dev/null; then
+        $sudo sed -i '/^\[settings\]/,/^\[fill-in\]/ s/^\(lat\|lon\) /#&/' "$config"
+        echo "Your position comes from the myloc line in $aprx_conf."
+        echo "Next: run ./edit.sh to put in your own symbol and beacons."
+    else
+        echo "Next: run ./edit.sh to put in your own position, symbol and beacons."
+    fi
 fi
 
 # Other programs and accounts put injected beacons here.

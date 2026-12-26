@@ -332,13 +332,47 @@ class AprxConf(Base):
         return ab.read_aprx_conf(ab.DEFAULT_APRX_CONF)
 
     def test_cycle_and_callsign(self):
-        self.assertEqual(self.conf(), (300, "N0CALL-1"))
-        self.assertEqual(self.conf(("  cycle-size 5m\n", ""))[0], 1200)
-        self.assertEqual(self.conf(("callsign $mycall", "callsign N0CALL-7"))[1], "N0CALL-7")
-        self.assertEqual(self.conf(("beacon via WIDE1-1,", "beacon srccall N0CALL-9 via X,"))[1],
-                         "N0CALL-9")
-        self.assertEqual(self.conf(("exec /usr/local/bin/aprx_beacon.py", "comment x"))[0], None)
-        self.assertEqual(ab.read_aprx_conf("/nonexistent"), (None, ""))
+        conf = self.conf()
+        self.assertEqual((conf.interval, conf.callsign, conf.via, conf.lat),
+                         (300, "N0CALL-1", "WIDE1-1,WIDE2-1", ""))
+        self.assertEqual(self.conf(("  cycle-size 5m\n", "")).interval, 1200)
+        self.assertEqual(self.conf(("callsign $mycall", "callsign n0call-7")).callsign, "N0CALL-7")
+        self.assertEqual(self.conf(("callsign $mycall", "ax25-device N0CALL-7")).callsign,
+                         "N0CALL-7")
+        self.assertEqual(self.conf(("beacon via WIDE1-1,", "beacon srccall N0CALL-9 via X,"))
+                         .callsign, "N0CALL-9")
+        self.assertIsNone(self.conf(("exec /usr/local/bin/aprx_beacon.py", "comment x")).interval)
+        missing = ab.read_aprx_conf("/nonexistent")
+        self.assertEqual((missing.interval, missing.callsign), (None, ""))
+        self.assertIn("can't read", missing.problem)
+
+    def test_position(self):
+        myloc = ("mycall", "myloc lat 4000.00n lon 08300.00w\nmycall")
+        self.assertEqual(self.conf(myloc).lat, "4000.00N")
+        self.write("[a]\ntext = a\n", settings="[settings]\nsymbol = I#\n")
+        self.assertEqual(self.run_main()[1], "!4000.00NI08300.00W#a\n")
+        self.assertIn("4000.00N 08300.00W, from myloc", self.run_main("--check")[1])
+        self.write("[a]\ntext = a\n")     # its own position wins
+        self.assertEqual(self.run_main()[1], "!3821.90NI08145.30W#a\n")
+        self.assertIn("but myloc in", self.run_main("--check")[1])
+        self.conf(("mycall", "myloc lat 3821.90N lon 08145.30W\nmycall"))
+        self.assertIn("You can delete lat and lon", self.run_main("--check")[1])
+        for bad in ("lat ddmm.mmN lon dddmm.mmE", "lat 3821.90N", "lat 3821.90N lon", ""):
+            self.assertEqual(self.conf(("mycall", f"myloc {bad}\nmycall")).lon, "", bad)
+
+    def test_warns_about_telemetry_from_aprx_itself(self):
+        self.write("[t]\ntype = telemetry\n")
+        self.conf()
+        self.assertIn("telem-to-is false", self.run_main("--check")[1])
+        self.conf(("callsign $mycall", "callsign $mycall\n  telem-to-is false"))
+        self.assertNotIn("telem-to-is", self.run_main("--check")[1])
+        subif = "<kiss-subif 0>\n callsign N0CALL-1\n telem-to-is no\n</kiss-subif>"
+        self.assertFalse(self.conf(("callsign $mycall", subif)).own_telemetry)
+
+    def test_show_config_uses_the_path_in_use(self):
+        self.conf(("via WIDE1-1,WIDE2-1", "via WIDE2-1"))
+        self.write("[a]\ntext = a\n")
+        self.assertIn("beacon via WIDE2-1 exec", self.run_main("--show-config")[1])
 
     def test_aprx_conf_wins_over_interval(self):
         self.assertEqual(self.load("[a]\ntext = a\n").interval, 600)

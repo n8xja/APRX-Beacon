@@ -216,10 +216,26 @@ class Beacon:
 
 
 @dataclass
+class AprxConf:
+    """What aprx.conf says; empty when it can't be found."""
+    interval: int = None        # seconds between runs of this script
+    callsign: str = ""          # the one these beacons are sent from
+    lat: str = ""               # from myloc
+    lon: str = ""
+    via: str = ""
+    own_telemetry: bool = False     # aprx sends its own under the same callsign
+    problem: str = ""
+
+
+@dataclass
 class Config:
     interval: int = DEFAULT_INTERVAL
     interval_source: str = "the built-in default"
     callsign: str = ""
+    callsign_source: str = ""
+    position_source: str = ""
+    aprx: AprxConf = field(default_factory=AprxConf)
+    aprx_path: str = DEFAULT_APRX_CONF
     save_file: str = DEFAULT_SAVE_FILE
     inject_folder: str = DEFAULT_INJECT_FOLDER
     settings: dict = field(default_factory=dict)
@@ -495,7 +511,8 @@ def build_beacon(name, line, values, settings):
             if not getattr(beacon, key):
                 setattr(beacon, key, settings.get(key, ""))
             if not getattr(beacon, key):
-                raise ConfigError(f"needs {key}, here or in [settings]")
+                raise ConfigError(f"needs {key}, here or in [settings]"
+                                  + ("" if key == "symbol" else ", or myloc in aprx.conf"))
     if beacon.type == "object" and not re.fullmatch(r"[!-~]([ -~]{0,7}[!-~])?", label):
         raise ConfigError("an object needs a name line of 1 to 9 plain characters")
     if beacon.type == "bulletin":
@@ -522,12 +539,24 @@ def load_config(path):
     config.save_file = settings.get("save_file", config.save_file)
     config.inject_folder = settings.get("inject_folder", config.inject_folder)
     aprx_conf = settings.get("aprx_conf", DEFAULT_APRX_CONF)
-    cycle, callsign = read_aprx_conf(aprx_conf)
-    if cycle:
-        config.interval, config.interval_source = cycle, f"cycle-size in {aprx_conf}"
+    aprx = config.aprx = read_aprx_conf(aprx_conf)
+    config.aprx_path = aprx_conf
+    if aprx.interval:
+        config.interval, config.interval_source = aprx.interval, f"cycle-size in {aprx_conf}"
     elif "interval" in settings:
         config.interval, config.interval_source = settings["interval"], f"interval in {path}"
-    config.callsign = settings["callsign"] = settings.get("callsign", callsign)
+
+    # For these, a value in [settings] wins, so nothing about a station changes
+    # on the air unless its owner removes that line.
+    config.callsign_source = f"callsign in {path}"
+    if "callsign" not in settings:
+        settings["callsign"] = aprx.callsign
+        config.callsign_source = aprx_conf
+    config.callsign = settings["callsign"]
+    config.position_source = f"lat and lon in {path}"
+    if "lat" not in settings and "lon" not in settings and aprx.lat:
+        settings.update(lat=aprx.lat, lon=aprx.lon)
+        config.position_source = f"myloc in {aprx_conf}"
 
     for name, line, values, ok in sections:
         if name.lower() == "settings":
@@ -553,18 +582,18 @@ def load_config(path):
 
 
 def read_aprx_conf(path):
-    """Return (seconds between runs of this script, callsign) from aprx.conf.
-
-    Either is None or "" when it can't be found.  This only reads the file.
-    """
+    """Collect what this script can use from aprx.conf.  This only reads the file."""
+    found = AprxConf()
     try:
         with open(path, encoding="utf-8", errors="replace") as file:
             lines = re.sub(r"\\\n", "", file.read()).splitlines()
-    except OSError:
-        return None, ""
+    except OSError as error:
+        found.problem = f"can't read {path}: {error.strerror}"
+        return found
 
-    mycall, interfaces, source = "", set(), ""
-    interval, cycle, runs = None, APRX_DEFAULT_CYCLE, 0
+    mycall, source = "", ""
+    interfaces = []         # [callsign, sends its own telemetry, has kiss-subifs]
+    cycle, runs = APRX_DEFAULT_CYCLE, 0
     section = ""
     for line in lines:
         # Quotes hold together words such as comment "a b"; \ is not special here.
@@ -576,15 +605,28 @@ def read_aprx_conf(path):
         if keyword == "<beacon>":
             section, cycle, runs = keyword, APRX_DEFAULT_CYCLE, 0
         elif keyword == "</beacon>":
-            if runs and interval is None:
-                interval = max(1, cycle // runs)
+            if runs and found.interval is None:
+                found.interval = max(1, cycle // runs)
             section = ""
-        elif keyword in ("<interface>", "</interface>"):
+        elif keyword == "<interface>":
             section = keyword
+            interfaces.append(["$mycall", True, False])
+        elif keyword == "<kiss-subif" and section == "<interface>":
+            interfaces[-1][2] = True
+            interfaces.append(["$mycall", True, False])
+        elif keyword == "</interface>":
+            section = ""
         elif keyword == "mycall":
             mycall = value
-        elif keyword == "callsign" and section == "<interface>":
-            interfaces.add(value.lower())
+        elif keyword == "myloc" and [w.lower() for w in words[1:5:2]] == ["lat", "lon"]:
+            try:
+                found.lat, found.lon = parse_lat(words[2]), parse_lon(words[4])
+            except (ConfigError, IndexError):
+                pass
+        elif section == "<interface>" and keyword in ("callsign", "ax25-device"):
+            interfaces[-1][0] = value
+        elif section == "<interface>" and keyword == "telem-to-is":
+            interfaces[-1][1] = value.lower() not in ("false", "0", "no", "off", "n")
         elif section == "<beacon>" and keyword == "cycle-size":
             try:
                 cycle = parse_interval(value)
@@ -594,18 +636,25 @@ def read_aprx_conf(path):
             program = words[words.index("exec") + 1]
             if os.path.basename(program) == os.path.basename(__file__):
                 runs += 1
-                for option in ("interface", "srccall"):     # srccall wins
-                    if option in words[:-1]:
-                        source = words[words.index(option) + 1]
+                options = {name: words[words.index(name) + 1]
+                           for name in ("interface", "srccall", "via") if name in words[:-1]}
+                found.via = options.get("via", "")
+                source = options.get("srccall") or options.get("interface", "")
+
+    def callsign(name):
+        return (mycall if name.lower() == "$mycall" else name).upper()
+
     # aprx sends from srccall, or else from the callsign of the interface.
-    if not source and len(interfaces) == 1:
-        source = interfaces.pop()
-    if not source or source.lower() == "$mycall":
-        source = mycall
+    senders = {callsign(name): telemetry
+               for name, telemetry, has_subifs in interfaces if not has_subifs}
+    if not source:
+        source = next(iter(senders)) if len(senders) == 1 else mycall
     try:
-        return interval, parse_callsign(source)
+        found.callsign = parse_callsign(callsign(source))
     except ConfigError:
-        return interval, ""
+        pass
+    found.own_telemetry = senders.get(found.callsign, False)
+    return found
 
 
 # --------------------------------------------------------------------------
@@ -1323,10 +1372,33 @@ def command_check(path):
                             f"active at all times to avoid that")
             break
 
-    print(f"\nCycle: {format_interval(config.interval)}, from {config.interval_source}")
-    if any(b.type == "telemetry" and b.active for b in config.beacons):
-        print(f"Telemetry is for {config.callsign}. If your beacons use another callsign, "
-              f"put it in [settings] as callsign.")
+    settings, aprx = config.settings, config.aprx
+    position = f"{settings.get('lat', '')} {settings.get('lon', '')}".strip()
+    print("\nStation:")
+    for title, value, source in (
+            ("Cycle", format_interval(config.interval), config.interval_source),
+            ("Callsign", config.callsign, config.callsign_source),
+            ("Position", position, config.position_source),
+            ("Path", aprx.via, config.aprx_path)):
+        print(f"  {title:<8}  " + (f"{value}, from {source}" if value else "not found"))
+    if aprx.problem:
+        warnings.append(aprx.problem)
+    if aprx.lat and config.position_source.startswith("lat"):
+        if (settings.get("lat"), settings.get("lon")) == (aprx.lat, aprx.lon):
+            print(f"  You can delete lat and lon from [settings]: myloc in {config.aprx_path} "
+                  f"is the same.")
+        else:
+            warnings.append(f"your beacons use lat and lon from [settings], but myloc in "
+                            f"{config.aprx_path} is {aprx.lat} {aprx.lon}. To use that one, "
+                            f"delete lat and lon from [settings]")
+    if config.callsign_source.startswith("callsign") and aprx.callsign not in ("", config.callsign):
+        warnings.append(f"[settings] says callsign = {config.callsign}, but {config.aprx_path} "
+                        f"sends from {aprx.callsign}. Telemetry only works if they match")
+    if aprx.own_telemetry and any(b.type == "telemetry" and b.active for b in config.beacons):
+        warnings.append(f"aprx also sends its own telemetry, about radio traffic, as "
+                        f"{aprx.callsign}, so sites such as aprs.fi would mix up the two. To "
+                        f"send only the Pi's, put  telem-to-is false  in the <interface> "
+                        f"section of {config.aprx_path} and restart aprx")
     print(f"Counter and rotation are saved in {config.save_file}")
     if not can_save(config.save_file):
         if os.geteuid() == 0:
@@ -1396,12 +1468,14 @@ def format_interval(seconds):
 
 
 def command_show_config(path):
+    config = load_config(path)
+    via = config.aprx.via or "WIDE1-1,WIDE2-1"
     print(f"""\
-# For /etc/aprx.conf. Set "via" to the path you want, or leave out
-# "via WIDE1-1,WIDE2-1" to send without digipeating.
+# For {config.aprx_path}. Set "via" to the path you want, or leave out
+# "via {via}" to send without digipeating.
 <beacon>
-    cycle-size  {format_interval(load_config(path).interval)}
-    beacon via WIDE1-1,WIDE2-1 exec {os.path.abspath(__file__)}
+    cycle-size  {format_interval(config.interval)}
+    beacon via {via} exec {os.path.abspath(__file__)}
 </beacon>""")
     return 0
 
