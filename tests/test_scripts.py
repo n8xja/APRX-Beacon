@@ -33,6 +33,12 @@ class Scripts(unittest.TestCase):
                         GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
         for name in FILES:
             shutil.copy(os.path.join(ROOT, name), self.source)
+        with open(os.path.join(self.source, "aprx-beacons.conf"), encoding="utf-8") as file:
+            example = file.read()
+        self.inject_folder = os.path.join(self.dir, "injected")
+        with open(os.path.join(self.source, "aprx-beacons.conf"), "w", encoding="utf-8") as file:
+            file.write(example.replace("[settings]\n",
+                                       f"[settings]\ninject_folder = {self.inject_folder}\n", 1))
         self.git("init", "-q", "-b", "main")
         self.commit("first")
         self.git("clone", "-q", self.source, self.copy)
@@ -84,6 +90,7 @@ class Scripts(unittest.TestCase):
         self.assertIn('line 2: beacon via WIDE2-1 comment "x"', out)
         self.assertIn(f"exec {self.program}", out)
         self.assertNotIn("off", out)
+        self.assertEqual(os.stat(self.inject_folder).st_mode & 0o7777, 0o1777)
         with open(self.config, "a", encoding="utf-8") as file:
             file.write("# mine\n")
         with open(self.program, "w", encoding="utf-8") as file:

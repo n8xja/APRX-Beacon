@@ -42,6 +42,10 @@ else
     echo "Next: run ./edit.sh to put in your own position and beacons."
 fi
 
+# Other programs and accounts put injected beacons here.
+$sudo python3 "$program" --config "$config" --setup ||
+    echo "Injecting beacons won't work yet, but everything else will."
+
 # Look at aprx.conf and say what is left to do there.
 if [ -e "$aprx_conf" ]; then
     reader=""
