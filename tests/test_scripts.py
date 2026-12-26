@@ -100,6 +100,14 @@ class Scripts(unittest.TestCase):
         self.assertEqual(read(self.program), self.in_copy("aprx_beacon.py"))
         self.assertTrue(read(self.config).endswith("# mine\n"))
 
+    def test_install_uses_the_position_in_aprx_conf(self):
+        with open(self.aprx_conf, "w", encoding="utf-8") as file:
+            file.write("myloc lat 4000.00N lon 08300.00W\n")
+        self.assertIn("position comes from the myloc", self.run_script("install.sh"))
+        config = read(self.config)
+        self.assertIn("\n#lat      = 3821.90N\n#lon ", config)
+        self.assertIn("\nlat    = 3820.00N\n", config)     # the hamfest object keeps its own
+
     def test_install_has_nothing_to_add_when_aprx_is_set_up(self):
         with open(self.aprx_conf, "w", encoding="utf-8") as file:
             file.write(f"<beacon>\n  beacon via WIDE1-1 exec {self.program}\n</beacon>\n")
